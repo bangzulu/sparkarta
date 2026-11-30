@@ -1,6 +1,6 @@
 # Realtidsservern på Fly.io. Maskinen startar när någon öppnar kartan och stängs av
 # när ingen har tittat på en stund – kostar bara den tid den kör.
-app = 'sparkarta-bangzulu'
+app = 'sparkarta'
 primary_region = 'arn'
 
 [build]

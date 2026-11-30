@@ -51,7 +51,7 @@ Kvot: ~60 realtidsanrop/månad (Bronze tillåter 30 000), statisk data hämtas v
 `server.py` körs även på Fly.io (`Dockerfile`, `fly.toml`). Maskinen startar när någon öppnar
 kartan och stängs av ~5 min efter att sista besökaren lämnat, så den kostar bara den tid den
 används. Den publicerade sidan på GitHub Pages hämtar realtid därifrån
-(`https://sparkarta-bangzulu.fly.dev/api/vehicles`); svarar den inte används nattens ögonblicksbild.
+(`https://sparkarta.fly.dev/api/vehicles`); svarar den inte används nattens ögonblicksbild.
 Första anropet efter vila tar ~10 s. Statisk GTFS cachas på volymen `gtfs_data`.
 
 Engångsinställning: skapa en token (`fly tokens create org`, eller i Fly-dashboarden under

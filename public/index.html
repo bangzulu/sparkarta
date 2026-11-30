@@ -1285,7 +1285,7 @@ const live = { ok: false, tried: false, data: null, updated: 0, skew: 0, veh: ne
 const LIVE_URL = 'api/vehicles';
 // På GitHub Pages hämtas realtid från servern på Fly.io (startar när någon tittar);
 // svarar den inte används nattens ögonblicksbild bredvid sidan.
-const API_BASE = location.hostname.endsWith('github.io') ? 'https://sparkarta-bangzulu.fly.dev/' : '';
+const API_BASE = location.hostname.endsWith('github.io') ? 'https://sparkarta.fly.dev/' : '';
 let MAX_AHEAD = 3;            // rulla högst så många stopp förbi senaste mätningen
 const FREEZE_AFTER = 240;       // sekunder utan ny mätning → stanna
 
