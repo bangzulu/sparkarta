@@ -1,6 +1,5 @@
 # Driftsätter realtidsservern på Fly.io när servern eller den här filen ändras (eller manuellt).
-# Kräver repo-hemligheten FLY_API_TOKEN (org-token: `fly tokens create org`) samt
-# TRAFIKLAB_RT_KEY och TRAFIKLAB_STATIC_KEY (finns redan för Pages).
+# Kräver repo-hemligheten FLY_API_TOKEN (org-token: `fly tokens create org`). Data kommer från navet, inga Trafiklab-nycklar.
 name: Driftsätt realtidsserver (Fly.io)
 
 on:
@@ -36,13 +35,6 @@ jobs:
           flyctl status -a "$APP" >/dev/null 2>&1 || flyctl apps create "$APP" --org "${{ vars.FLY_ORG || 'personal' }}"
           flyctl volumes list -a "$APP" --json | grep -q '"gtfs_data"' || \
             flyctl volumes create gtfs_data -a "$APP" --region arn --size 1 --yes
-
-      - name: Nycklar
-        if: steps.gate.outputs.ok == '1'
-        run: |
-          flyctl secrets set -a "$APP" --stage \
-            TRAFIKLAB_RT_KEY="${{ secrets.TRAFIKLAB_RT_KEY }}" \
-            TRAFIKLAB_STATIC_KEY="${{ secrets.TRAFIKLAB_STATIC_KEY }}"
 
       - if: steps.gate.outputs.ok == '1'
         run: flyctl deploy --remote-only --ha=false -a "$APP"

@@ -33,10 +33,9 @@ per natt (ca 03:17). Nattkörningen lägger tidtabellen för kommande ~30 h i `a
 ögonblicksbild av realtid och störningar i `api/vehicles`.
 
 Engångsinställning:
-1. **Settings → Secrets and variables → Actions**: lägg till `TRAFIKLAB_RT_KEY` och `TRAFIKLAB_STATIC_KEY`.
-2. **Settings → Pages → Source**: välj *GitHub Actions*.
-3. Repot måste vara publikt (eller GitHub Pro) för Pages.
-4. **Actions → Publicera spårkarta → Run workflow** för första körningen.
+1. **Settings → Pages → Source**: välj *GitHub Actions*.
+2. Repot måste vara publikt (eller GitHub Pro) för Pages.
+3. **Actions → Publicera spårkarta → Run workflow** för första körningen.
 
 Eftersom ögonblicksbilden snabbt blir gammal visar den publicerade kartan i praktiken tågen
 enligt tidtabellen i `api/schedule` (realtid äldre än 10 min räknas som inaktuell), och avgångsvyn
@@ -67,14 +66,11 @@ kopplas till kartans stationer och linjer, dubbletter (samma störning per stati
 delas in i *Trafikstörningar*, *Hiss & entréer* och *Övrig info* – av/på med knapparna uppe till vänster.
 Avstängda/ersatta sträckor ("mellan A och B") ritas som streckad röd linje.
 
-## Kvot
+## Data och kvot
 
-| Nivå   | Realtid/månad | Rimligt `POLL_SECONDS` |
-|--------|---------------|------------------------|
-| Bronze | 30 000        | 90                     |
-| Silver | 2 000 000     | 5–10                   |
-
-Silver kan begäras via *Upgrade quota* på nyckeln i Trafiklab.
+Statisk GTFS kommer från navets datarelease och realtid från navet-api ([bangzulu/navet](https://github.com/bangzulu/navet)).
+Navet håller Trafiklab-nycklarna och kvotvakten för alla prototyper, så kartan behöver inga nycklar och kan
+fråga var 30:e sekund (`POLL_SECONDS`): navet-api skickar då senast hämtade data.
 
 ## Felsökning
 

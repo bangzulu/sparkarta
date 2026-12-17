@@ -6,7 +6,7 @@ primary_region = 'arn'
 [build]
 
 [env]
-  POLL_SECONDS = '90'          # Bronze-kvot: 30 000 anrop/månad
+  POLL_SECONDS = '30'          # navet-api delar ut realtiden och håller kvoten
   IDLE_AFTER_SECONDS = '300'
 
 [http_service]

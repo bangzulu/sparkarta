@@ -3,15 +3,15 @@
 Live-server för spårkartan
 ==========================
 
-* Hämtar SL:s statiska GTFS (GTFS Regional) en gång och cachar den på disk.
-* Pollar GTFS-RT VehiclePositions från Trafiklab med ett intervall som ryms i kvoten.
+* Hämtar SL:s statiska GTFS från navets datarelease (bangzulu/navet) och cachar den på disk.
+* Pollar GTFS-RT VehiclePositions via navet-api (som håller Trafiklab-nyckeln och kvoten).
 * Placerar varje spårfordon mellan två stationer på kartan (från/till/andel) och
   räknar ut förseningen mot tidtabellen, så att kartan kan låta fordonen rulla
   vidare mjukt mellan uppdateringarna.
 * Serverar kartan (index.html) och JSON på /api/vehicles.
 
 Start:  python3 server.py   →   öppna http://localhost:8080
-Nycklar läses från .env (TRAFIKLAB_RT_KEY, TRAFIKLAB_STATIC_KEY) eller miljövariabler.
+Inga nycklar behövs. För att hämta direkt från Trafiklab: STATIC_URL/RT_BASE + TRAFIKLAB_*_KEY i .env.
 """
 import csv
 import datetime as dt
@@ -51,12 +51,24 @@ RT_KEY = os.environ.get('TRAFIKLAB_RT_KEY', '')
 STATIC_KEY = os.environ.get('TRAFIKLAB_STATIC_KEY', '')
 BASE_URL = os.environ.get('TRAFIKLAB_BASE_URL', 'https://opendata.samtrafiken.se').rstrip('/')
 OPERATOR = os.environ.get('OPERATOR', 'sl')
-# Bronze: 30 000 anrop/månad ≈ ett anrop var 87:e sekund dygnet runt. Silver tål 5 s.
-POLL_SECONDS = float(os.environ.get('POLL_SECONDS', '90'))
+# Data kommer från navet (bangzulu/navet): statisk GTFS ur datareleasen och realtid via navet-api, som håller
+# Trafiklab-nycklarna och kvotvakten för alla prototyper. Sätt STATIC_URL/RT_BASE mot Trafiklab för att hämta direkt.
+STATIC_URL = os.environ.get('STATIC_URL', 'https://github.com/bangzulu/navet/releases/latest/download/gtfs.zip')
+RT_BASE = os.environ.get('RT_BASE', 'https://navet-api.fly.dev/v1/rt').rstrip('/')
+
+
+def rt_url(feed):
+    if 'samtrafiken' in RT_BASE:
+        return f'{RT_BASE}/{feed}.pb?key={RT_KEY}'
+    return f'{RT_BASE}/{feed}.pb'
+
+
+# navet-api hämtar högst var 30:e sekund och skickar annars senast hämtade data, så 30 s räcker.
+POLL_SECONDS = float(os.environ.get('POLL_SECONDS', '30'))
 # Polla bara när någon har kartan öppen (sparar kvot)
 IDLE_AFTER = float(os.environ.get('IDLE_AFTER_SECONDS', '300'))
-# Statisk data: Bronze tillåter 50 hämtningar/månad – hämta högst var 3:e dygn
-STATIC_MAX_AGE_H = float(os.environ.get('STATIC_MAX_AGE_HOURS', '72'))
+# Statisk data: navet publicerar en ny fil varje natt
+STATIC_MAX_AGE_H = float(os.environ.get('STATIC_MAX_AGE_HOURS', '20'))
 PORT = int(os.environ.get('PORT', '8080'))
 MAX_OFF_ROUTE_M = 1500        # längre från spåret än så → ignoreras (depå, felposition)
 STALE_AFTER_S = 300           # positioner äldre än så visas inte
@@ -157,11 +169,13 @@ def static_zip_path():
     fresh = path.exists() and (time.time() - path.stat().st_mtime) < STATIC_MAX_AGE_H * 3600
     if fresh:
         return path
-    if not STATIC_KEY:
-        if path.exists():
-            return path
-        raise SystemExit('Saknar TRAFIKLAB_STATIC_KEY och ingen cachad GTFS-fil finns.')
-    url = f'{BASE_URL}/gtfs/{OPERATOR}/{OPERATOR}.zip?key={STATIC_KEY}'
+    url = STATIC_URL
+    if 'samtrafiken' in url:
+        if not STATIC_KEY:
+            if path.exists():
+                return path
+            raise SystemExit('Saknar TRAFIKLAB_STATIC_KEY och ingen cachad GTFS-fil finns.')
+        url = f'{url}?key={STATIC_KEY}'
     log.info('Hämtar statisk GTFS (%s) …', url.split('?')[0])
     try:
         with session.get(url, stream=True, timeout=300) as r:
@@ -513,7 +527,7 @@ def merge_alerts(alerts):
 
 
 def fetch_alerts(static):
-    r = session.get(f'{BASE_URL}/gtfs-rt/{OPERATOR}/ServiceAlerts.pb?key={RT_KEY}', timeout=60)
+    r = session.get(rt_url('ServiceAlerts'), timeout=60)
     r.raise_for_status()
     feed = gtfs_realtime_pb2.FeedMessage()
     feed.ParseFromString(r.content)
@@ -585,7 +599,7 @@ def process_feed(feed, static):
 
 
 def poll_loop(static):
-    url = f'{BASE_URL}/gtfs-rt/{OPERATOR}/VehiclePositions.pb?key={RT_KEY}'
+    url = rt_url('VehiclePositions')
     backoff = POLL_SECONDS
     while True:
         if time.time() - STATE['last_client'] > IDLE_AFTER and STATE['updated']:
@@ -750,7 +764,7 @@ def snapshot(outfile):
     p = Path(outfile)
     p.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if not RT_KEY:
+        if 'samtrafiken' in RT_BASE and not RT_KEY:
             raise RuntimeError('TRAFIKLAB_RT_KEY saknas (lägg in den som repo-hemlighet)')
         static = build_static()
     except (Exception, SystemExit) as e:
@@ -758,7 +772,7 @@ def snapshot(outfile):
         log.error('Kan inte hämta data: %s', e)
         p.write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
         return
-    url = f'{BASE_URL}/gtfs-rt/{OPERATOR}/VehiclePositions.pb?key={RT_KEY}'
+    url = rt_url('VehiclePositions')
     try:
         r = session.get(url, timeout=60)
         r.raise_for_status()

@@ -1,7 +1,6 @@
 # Publicerar kartan på GitHub Pages. Körs vid push och en gång per natt: nattkörningen bygger
 # tidtabellen för kommande ~30 h, som kartan använder för fordonen (tidtabellsläge).
-# Kräver: repo-hemligheterna TRAFIKLAB_RT_KEY och TRAFIKLAB_STATIC_KEY,
-# samt Settings → Pages → Source: "GitHub Actions".
+# Data från navet (bangzulu/navet), inga nycklar. Kräver Settings → Pages → Source: "GitHub Actions".
 name: Publicera spårkarta
 
 on:
@@ -47,9 +46,6 @@ jobs:
           restore-keys: gtfs-sl-zip-
 
       - name: Hämta realtidspositioner
-        env:
-          TRAFIKLAB_RT_KEY: ${{ secrets.TRAFIKLAB_RT_KEY }}
-          TRAFIKLAB_STATIC_KEY: ${{ secrets.TRAFIKLAB_STATIC_KEY }}
         run: python3 server.py --snapshot site/api/vehicles
 
       - name: Spara statisk GTFS
