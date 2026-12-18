@@ -1,13 +1,11 @@
-# Publicerar kartan på GitHub Pages. Körs vid push och en gång per natt: nattkörningen bygger
-# tidtabellen för kommande ~30 h, som kartan använder för fordonen (tidtabellsläge).
-# Data från navet (bangzulu/navet), inga nycklar. Kräver Settings → Pages → Source: "GitHub Actions".
-name: Publicera spårkarta
+# Spårkartan ligger på Fly (sparkarta.fly.dev, se fly.yml). GitHub Pages-adressen skickar bara vidare dit,
+# så att gamla länkar fungerar. Kräver Settings → Pages → Source: "GitHub Actions".
+name: Vidarekoppling (GitHub Pages)
 
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '17 2 * * *'      # ca 03:17 svensk tid
+    paths: ["vidarekoppling/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -22,57 +20,13 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-          cache: pip
-
-      - run: pip install -r requirements.txt
-
-      # Statisk GTFS (58 MB) hämtas högst var 3:e dygn – Bronze-kvoten är 50 hämtningar/månad.
-      # Återställ senaste cache; spara bara när en ny zip faktiskt har hämtats (nyckel = filens hash).
-      - name: Återställ statisk GTFS
-        uses: actions/cache/restore@v4
-        with:
-          path: cache
-          key: gtfs-sl-zip-none
-          restore-keys: gtfs-sl-zip-
-
-      - name: Hämta realtidspositioner
-        run: python3 server.py --snapshot site/api/vehicles
-
-      - name: Spara statisk GTFS
-        if: hashFiles('cache/sl.zip') != ''
-        uses: actions/cache/save@v4
-        continue-on-error: true          # finns redan för samma zip → inget att spara
-        with:
-          path: cache
-          key: gtfs-sl-zip-${{ hashFiles('cache/sl.zip') }}
-
-      - name: Bygg sajten
-        run: |
-          cp public/index.html site/index.html
-          touch site/.nojekyll
-
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
-
-      # deploy-pages fallerar ibland tillfälligt hos GitHub ("No artifacts named github-pages") – försök igen
-      - id: deploy1
-        uses: actions/deploy-pages@v4
-        continue-on-error: true
-
-      - if: steps.deploy1.outcome == 'failure'
-        run: sleep 30
-
-      - id: deploy2
-        if: steps.deploy1.outcome == 'failure'
+          path: vidarekoppling
+      - id: deploy
         uses: actions/deploy-pages@v4

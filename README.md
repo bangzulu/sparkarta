@@ -26,37 +26,21 @@ Resultatet cachas i `cache/` och hämtas om högst var 72:e timme (statisk kvot 
 
 Servern pollar bara när någon har kartan öppen (senaste 5 min), så kvoten räcker längre.
 
-## Publik webb via GitHub Pages
+## Publik webb
 
-Workflowen `.github/workflows/pages.yml` publicerar kartan utan egen server, vid push och en gång
-per natt (ca 03:17). Nattkörningen lägger tidtabellen för kommande ~30 h i `api/schedule` och en
-ögonblicksbild av realtid och störningar i `api/vehicles`.
-
-Engångsinställning:
-1. **Settings → Pages → Source**: välj *GitHub Actions*.
-2. Repot måste vara publikt (eller GitHub Pro) för Pages.
-3. **Actions → Publicera spårkarta → Run workflow** för första körningen.
-
-Eftersom ögonblicksbilden snabbt blir gammal visar den publicerade kartan i praktiken tågen
-enligt tidtabellen i `api/schedule` (realtid äldre än 10 min räknas som inaktuell), och avgångsvyn
-markerar det. Riktig realtid kräver något som hämtar data när sidan används – lokala `server.py`
-gör det. Avgångar för turer som
-inte startat än (eller saknar position, t.ex. Nockebybanan) visas alltid från tidtabellen.
-
-Kvot: ~60 realtidsanrop/månad (Bronze tillåter 30 000), statisk data hämtas var 3:e dygn.
+Kartan ligger på **https://sparkarta.fly.dev** (`server.py` serverar både kartan och realtiden, se nedan).
+Den gamla adressen på GitHub Pages skickar bara vidare dit (`vidarekoppling/`, `.github/workflows/pages.yml`).
 
 ## Realtid via Fly.io
 
 `server.py` körs även på Fly.io (`Dockerfile`, `fly.toml`). Maskinen startar när någon öppnar
 kartan och stängs av ~5 min efter att sista besökaren lämnat, så den kostar bara den tid den
-används. Den publicerade sidan på GitHub Pages hämtar realtid därifrån
-(`https://sparkarta.fly.dev/api/vehicles`); svarar den inte används nattens ögonblicksbild.
-Första anropet efter vila tar ~10 s. Statisk GTFS cachas på volymen `gtfs_data`.
+används. Första anropet efter vila tar ~10 s. Statisk GTFS cachas på volymen `gtfs_data`.
 
 Engångsinställning: skapa en token (`fly tokens create org`, eller i Fly-dashboarden under
 *Tokens*) och lägg den som repo-hemlighet `FLY_API_TOKEN`. Kör sedan
 **Actions → Driftsätt realtidsserver (Fly.io) → Run workflow**. Workflowen skapar appen och
-volymen första gången och sätter Trafiklab-nycklarna från repo-hemligheterna. Om din Fly-org inte
+volymen första gången. Om din Fly-org inte
 heter `personal`: lägg till repo-variabeln `FLY_ORG`.
 
 ## Störningar
