@@ -197,6 +197,8 @@
     #ctrl{bottom:calc(12px + env(safe-area-inset-bottom));right:calc(12px + env(safe-area-inset-right))}
     #info .close{top:4px}
   }
+  /* Inbäddad i resesöket: bara kartan, zoomknapparna och resans linjer */
+  body.inbaddad #alertToggles,body.inbaddad #zme,body.inbaddad #mepill,body.inbaddad #modes,body.inbaddad #status{display:none!important}
 </style>
 </head>
 <body>
@@ -1401,6 +1403,7 @@ function applyLive(list) {
   });
   [...live.veh.keys()].forEach(id => { if (!seen.has(id)) { live.veh.delete(id); removeVehicle(id); } });
   if (selVeh) renderVehPanel();
+  if (resaTrips.size) markeraResansFordon();
   kick();
 }
 function livePos(v, now) {
@@ -1805,6 +1808,55 @@ $('#modes')?.addEventListener('click', e => {
   if (b.dataset.mode === 'live' && !live.ok) { live.tried = false; mode = 'off'; setMode('live'); return; }
   setMode(b.dataset.mode);
 });
+
+/* ---------- Inbäddning (resesöket): ?inbaddad eller #inbaddad ----------
+   Föräldersidan skickar resans spårsträckor med postMessage:
+   { typ: 'sparkarta.resa', ben: [{ linje: '17', fran: 'T-Centralen', till: 'Medborgarplatsen', trip: 'sl:…' }] }
+   Linjerna markeras, den åkta sträckan ritas ovanpå, kartan zoomas dit och resans fordon markeras. */
+const INBADDAD = /inbaddad/.test(location.search + location.hash);
+const TILLATNA = /^https:\/\/(resesok|sl-resesok)\.fly\.dev$|^http:\/\/(localhost|127\.0\.0\.1|dev)(:\d+)?$/;
+if (INBADDAD) document.body.classList.add('inbaddad');
+let resaG = null, resaTrips = new Set();
+const normNamn = n => String(n || '').toLowerCase().replace(/\s*\([^)]*\)$/, '').replace(/^sankt /, 's:t ')
+  .replace(/\s+(station|stn|t-bana|tunnelbanestation|centralstation)$/, '').replace(/\s+c$/, ' central').trim();
+function stationPaLinje(namn, lid) {
+  const n = normNamn(namn), L = LINE[lid];
+  if (!L || !n) return null;
+  return L.stops.find(s => normNamn(ST[s].name) === n)
+    || L.stops.find(s => { const m = normNamn(ST[s].name); return m.startsWith(n) || n.startsWith(m); }) || null;
+}
+function markeraResansFordon() {
+  vehEls.forEach((e, vid) => e.classList.toggle('vsel', resaTrips.has(String(live.veh.get(vid)?.trip ?? ''))));
+}
+function visaResa(ben) {
+  resaG?.remove(); resaG = null; resaTrips = new Set();
+  const ok = (ben || []).filter(b => b && LINE[b.linje]);
+  if (!ok.length) { clearSel(); fitAll(true); return; }
+  selectLines([...new Set(ok.map(b => String(b.linje)))], { zoom: false, info: false });
+  resaG = el('g', { id: 'gResa' });
+  $('#viewport').insertBefore(resaG, $('#gHit'));
+  const synliga = [], andar = [];
+  ok.forEach(b => {
+    const L = LINE[b.linje], a = stationPaLinje(b.fran, b.linje), z = stationPaLinje(b.till, b.linje);
+    if (b.trip) resaTrips.add(String(b.trip).replace(/^[^:]+:/, ''));
+    if (!a || !z || a === z) { synliga.push(...L.stops); return; }
+    let i = L.stops.indexOf(a), j = L.stops.indexOf(z);
+    if (i > j) [i, j] = [j, i];
+    const R = L.route, pts = R.pts.slice(R.stopIdx[i], R.stopIdx[j] + 1).map(q => q.join(',')).join(' ');
+    el('polyline', { points: pts, fill: 'none', stroke: 'var(--ink)', 'stroke-width': LW * 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, resaG);
+    el('polyline', { points: pts, fill: 'none', stroke: colorOf(L), 'stroke-width': LW * 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, resaG);
+    andar.push(a, z);
+    synliga.push(...L.stops.slice(i, j + 1));
+  });
+  [...new Set(andar)].forEach(s => el('circle', { cx: ST[s].x, cy: ST[s].y, r: 12, fill: '#fff', stroke: '#111', 'stroke-width': 5 }, resaG));
+  markeraResansFordon();
+  if (synliga.length) fitStations([...new Set(synliga)]);
+}
+addEventListener('message', e => {
+  if (!TILLATNA.test(e.origin) || !e.data || typeof e.data !== 'object') return;
+  if (e.data.typ === 'sparkarta.resa') visaResa(e.data.ben);
+});
+if (INBADDAD && parent !== window) parent.postMessage({ typ: 'sparkarta.klar' }, '*');
 
 window.TrackMap = {
   lines: LINE, stations: ST, setVehicles, removeVehicle, pointOnLine,
