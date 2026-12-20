@@ -237,9 +237,12 @@ function viewCenter() {
 }
 
 /* ---------- Zoom & panorering ---------- */
-const view = { k: 1, tx: 0, ty: 0 };
+const view = { k: 1, tx: 0, ty: 0 }, lastView = { ...view };
 const K_MIN = 0.15, K_MAX = 6;
 function applyView() {
+  // dold eller nollstor ram (inbäddad): räkna inte fram NaN, behåll senaste giltiga vy
+  if (![view.k, view.tx, view.ty].every(Number.isFinite) || view.k <= 0) Object.assign(view, lastView);
+  else Object.assign(lastView, view);
   vp.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`);
   scheduleLabels();
   if (ME.map) drawMe();
@@ -252,6 +255,7 @@ function zoomAt(mx, my, f) {
 }
 function fitTarget(x0, y0, x1, y1, pad = 30) {
   const W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return { ...view };
   const rp = $('#info').classList.contains('show') && W >= 760 ? 330 : 0;
   const mob = W < 760, info = $('#info').classList.contains('show');
   const sheet = mob && info ? $('#info').offsetHeight : 0;
@@ -282,6 +286,7 @@ function animateTo(t, ms = 500) {
 function startView() {
   if (!isMobile()) return fitAll(false);
   const W = svg.clientWidth, H = svg.clientHeight, k = Math.min(W / 820, H / 1750);
+  if (!k) return;
   Object.assign(view, { k, tx: W / 2 - 1745 * k, ty: H / 2 - 1090 * k });
   applyView();
 }

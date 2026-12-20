@@ -42,10 +42,14 @@ jobs:
       - name: Kontrollera att realtiden svarar
         if: steps.gate.outputs.ok == '1'
         run: |
-          sleep 5
-          curl -sf --retry 3 --max-time 90 "https://$APP.fly.dev/api/vehicles" | python3 -c "
+          # nyss startad server kan svara innan första hämtningen har fordon: försök några gånger
+          for i in 1 2 3 4 5 6; do
+            sleep 10
+            curl -sf --retry 3 --max-time 90 "https://$APP.fly.dev/api/vehicles" | python3 -c "
           import json, sys, time
           j = json.load(sys.stdin)
           print(f\"{len(j['vehicles'])} fordon, {len(j['alerts'])} störningar, data {time.time() - j['updated']:.0f} s gammal, fel: {j['error']}\")
           assert j['vehicles'], 'inga fordon'
-          "
+          " && exit 0
+          done
+          exit 1
