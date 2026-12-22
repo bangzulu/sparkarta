@@ -494,7 +494,7 @@ def merge_alerts(alerts):
             byname = {NETWORK['stations'][sid].lower(): sid for sid in cand}
             pat = r'(?:mellan|sträckan|trafik)\s+(.+?)\s+(?:och|-|–)\s+(.+?)(?=[\s.,;:]|$)'
             for m in re.finditer(pat, txt):
-                a_, b_ = m.group(1).strip(), m.group(2).strip()
+                a_ = m.group(1).strip()   # slutet av sträckan (B) letas upp direkt i texten nedan
                 # namnet kan vara flera ord – ta längsta kända stationsnamn i början/slutet
                 A = next((byname[k] for k in sorted(byname, key=len, reverse=True) if a_.endswith(k)), None)
                 B = next((byname[k] for k in sorted(byname, key=len, reverse=True)
