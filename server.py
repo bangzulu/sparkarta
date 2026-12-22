@@ -16,6 +16,7 @@ Inga nycklar behövs. För att hämta direkt från Trafiklab: STATIC_URL/RT_BASE
 import csv
 import datetime as dt
 import difflib
+import gzip
 import io
 import json
 import logging
@@ -336,6 +337,8 @@ STATE = {'vehicles': [], 'updated': 0, 'feed_ts': 0, 'error': None, 'stats': {},
          'alerts': [], 'alerts_updated': 0}
 ALERT_SECONDS = float(os.environ.get('ALERT_SECONDS', '300'))
 SCHED_CACHE = {'t': 0, 'body': b''}
+# /api/vehicles serialiseras en gång per ny hämtning (alla klienter pollar samma data)
+VEH_CACHE = {'key': None, 'body': b''}
 STATIC_REF = {}
 
 
@@ -655,6 +658,23 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
 
+    def skicka(self, body, typ='application/json; charset=utf-8', gz=None, cache='no-store'):
+        """Skickar svaret med CORS, gzip-komprimerat när klienten klarar det. gz: färdigkomprimerad kopia."""
+        if len(body) > 1024 and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+            body, kodning = gz or gzip.compress(body, 6), 'gzip'
+        else:
+            kodning = None
+        self.send_response(200)
+        self.send_header('Content-Type', typ)
+        self.send_header('Cache-Control', cache)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Vary', 'Accept-Encoding')
+        if kodning:
+            self.send_header('Content-Encoding', kodning)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.path.startswith('/api/') and not READY.wait(90):
             self.send_response(503)
@@ -669,38 +689,36 @@ class Handler(SimpleHTTPRequestHandler):
                 time.sleep(0.2)
             with lock:
                 STATE['last_client'] = time.time()
-                body = json.dumps({
-                    'now': time.time(), 'updated': STATE['updated'], 'feed_ts': STATE['feed_ts'],
-                    'poll': POLL_SECONDS, 'error': STATE['error'], 'stats': STATE['stats'],
-                    'vehicles': STATE['vehicles'], 'alerts': STATE['alerts'],
-                }, ensure_ascii=False).encode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+                key = (STATE['updated'], STATE['alerts_updated'], STATE['error'])
+                if VEH_CACHE['key'] != key:
+                    VEH_CACHE.update(key=key, body=json.dumps({
+                        'updated': STATE['updated'], 'feed_ts': STATE['feed_ts'],
+                        'poll': POLL_SECONDS, 'error': STATE['error'], 'stats': STATE['stats'],
+                        'vehicles': STATE['vehicles'], 'alerts': STATE['alerts'],
+                    }, ensure_ascii=False, separators=(',', ':')).encode())
+                rest = VEH_CACHE['body']
+            # 'now' måste vara aktuell (klienten räknar ut klockskillnaden), resten är samma tills ny data finns
+            body = b'{"now":' + repr(time.time()).encode() + b',' + rest[1:]
+            return self.skicka(body, gz=gzip.compress(body, 1) if 'gzip' in (self.headers.get('Accept-Encoding') or '') else None)
         if self.path.startswith('/api/schedule'):
             if time.time() - SCHED_CACHE['t'] > 3600:
-                SCHED_CACHE.update(t=time.time(), body=json.dumps(build_schedule(STATIC_REF['s']), separators=(',', ':')).encode())
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Content-Length', str(len(SCHED_CACHE['body'])))
-            self.end_headers()
-            self.wfile.write(SCHED_CACHE['body'])
-            return
+                body = json.dumps(build_schedule(STATIC_REF['s']), separators=(',', ':')).encode()
+                SCHED_CACHE.update(t=time.time(), body=body, gz=gzip.compress(body, 6))
+            return self.skicka(SCHED_CACHE['body'], gz=SCHED_CACHE['gz'], cache='max-age=600')
         if self.path.startswith('/api/debug'):
-            body = json.dumps({'unmatched': {k: sorted(v) for k, v in UNMATCHED.items()}, 'stats': STATE['stats'],
-                               'error': STATE['error'], 'poll': POLL_SECONDS}, ensure_ascii=False, indent=1).encode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.skicka(json.dumps({'unmatched': {k: sorted(v) for k, v in UNMATCHED.items()}, 'stats': STATE['stats'],
+                                           'error': STATE['error'], 'poll': POLL_SECONDS}, ensure_ascii=False, indent=1).encode())
+        if self.path.split('?')[0] in ('/', '/index.html'):
+            # Kartan är en enda fil (~185 kB): komprimeras en gång och hålls i minnet
+            if 'index' not in SIDA:
+                b = (HERE / 'public' / 'index.html').read_bytes()
+                SIDA['index'] = (b, gzip.compress(b, 9))
+            b, gz = SIDA['index']
+            return self.skicka(b, 'text/html; charset=utf-8', gz=gz, cache='no-cache')
         super().do_GET()
+
+
+SIDA = {}
 
 
 def service_runs(cal, date):
@@ -757,50 +775,8 @@ def build_schedule(static, now=None):
     return {'generated': round(now), 'patterns': patterns, 'timings': timings, 'trips': out, 'geo': geo}
 
 
-def snapshot(outfile):
-    """Engångskörning för GitHub Actions: hämta realtid en gång och skriv JSON-fil.
-    Misslyckas något (t.ex. saknade nycklar) publiceras kartan ändå, utan fordon."""
-    out = {'now': time.time(), 'updated': 0, 'static': True, 'poll': 300, 'error': None, 'stats': {}, 'vehicles': [], 'alerts': []}
-    p = Path(outfile)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if 'samtrafiken' in RT_BASE and not RT_KEY:
-            raise RuntimeError('TRAFIKLAB_RT_KEY saknas (lägg in den som repo-hemlighet)')
-        static = build_static()
-    except (Exception, SystemExit) as e:
-        out['error'] = str(e)
-        log.error('Kan inte hämta data: %s', e)
-        p.write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
-        return
-    url = rt_url('VehiclePositions')
-    try:
-        r = session.get(url, timeout=60)
-        r.raise_for_status()
-        feed = gtfs_realtime_pb2.FeedMessage()
-        feed.ParseFromString(r.content)
-        vehicles, stats = process_feed(feed, static)
-        out.update(updated=time.time(), feed_ts=feed.header.timestamp, stats=stats, vehicles=vehicles)
-        log.info('Ögonblicksbild: %d spårfordon', len(vehicles))
-    except Exception as e:
-        out['error'] = str(e)
-        log.warning('Realtid misslyckades: %s', e)
-    try:
-        out['alerts'] = fetch_alerts(static)
-        log.info('Störningar: %d', len(out['alerts']))
-    except Exception as e:
-        log.warning('Störningar misslyckades: %s', e)
-    p.write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
-    # Tidtabell bredvid (api/schedule) – kartan använder den när realtiden är gammal
-    sched = build_schedule(static)
-    (p.parent / 'schedule').write_text(json.dumps(sched, separators=(',', ':')), encoding='utf-8')
-    log.info('Tidtabell: %d turer, %d mönster, %d tidsprofiler', len(sched['trips']), len(sched['patterns']), len(sched['timings']))
-
-
 def main():
-    import sys
-    if len(sys.argv) > 2 and sys.argv[1] == '--snapshot':
-        return snapshot(sys.argv[2])
-    if not RT_KEY:
+    if 'samtrafiken' in RT_BASE and not RT_KEY:   # bara vid direkt hämtning från Trafiklab; navet-api kräver ingen nyckel
         raise SystemExit('Saknar TRAFIKLAB_RT_KEY (lägg den i .env)')
     # Lyssna direkt (Fly väcker maskinen vid första anropet) och läs tidtabellen i bakgrunden
     def boot():

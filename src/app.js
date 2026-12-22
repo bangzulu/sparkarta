@@ -449,19 +449,6 @@ PILLS.forEach(([ids]) => { const all = new Set(ids.flatMap(i => GROUP[i] || [i])
 const groupOf = id => GROUP[id] || [id];
 // Världskoordinat från skärmpunkt
 const toWorld = (cx, cy) => { const r = svg.getBoundingClientRect(); return [(cx - r.left - view.tx) / view.k, (cy - r.top - view.ty) / view.k]; };
-// Linjen (bland stationens linjer) vars geometri ligger närmast punkten
-function nearestLine(id, wx, wy) {
-  const ids = [...ST[id].lines];
-  if (wx == null) return ids.sort((a, b) => a - b)[0];
-  let best = ids[0], bd = Infinity;
-  ids.forEach(lid => LINE[lid].route.pts.forEach(([x, y]) => {
-    const d = (x - wx) ** 2 + (y - wy) ** 2;
-    if (d < bd) { bd = d; best = lid; }
-  }));
-  return best;
-}
-/* Fokusera en station: markera en linje som trafikerar den, tona ner resten, zooma in.
-   opts.line = önskad linje, opts.at = [wx, wy] klickpunkt för att välja närmaste linje */
 /* Station: alla linjer som stannar där (inkl. bytespunktens andra noder) markeras.
    opts.line = visa bara den linjen (används från linjelistan och linjeknapparna). */
 function showStation(id, opts = {}) {
