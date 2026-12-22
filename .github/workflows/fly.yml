@@ -36,6 +36,13 @@ jobs:
           flyctl volumes list -a "$APP" --json | grep -q '"gtfs_data"' || \
             flyctl volumes create gtfs_data -a "$APP" --region arn --size 1 --yes
 
+      # Realtid och statisk data kommer från navet: inga Trafiklab-nycklar ska ligga kvar i appen
+      - name: Ta bort gamla Trafiklab-nycklar
+        if: steps.gate.outputs.ok == '1'
+        run: |
+          gamla=$(flyctl secrets list -a "$APP" --json | python3 -c "import json,sys; print(' '.join(n for n in (s.get('Name') or s.get('name') or '' for s in json.load(sys.stdin)) if n.startswith('TRAFIKLAB_')))")
+          if [ -n "$gamla" ]; then flyctl secrets unset $gamla --stage -a "$APP"; echo "Borttagna: $gamla"; else echo "Inga Trafiklab-nycklar"; fi
+
       - if: steps.gate.outputs.ok == '1'
         run: flyctl deploy --remote-only --ha=false -a "$APP"
 
